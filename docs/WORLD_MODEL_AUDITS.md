@@ -10,6 +10,8 @@ action or when hardware dynamics shift at deployment.
 O(n) rigid-body dynamics into zero-training verification gates for learned
 models and trajectories.
 
+![Runtime RNEA fault monitor and Weyl-law curvature growth](../examples/assets/audit_and_monitor.png)
+
 ## 1. Action-Sensitivity Blindness and Reset-Free Jacobian Audits
 
 On `Hopper-v5` (11-dimensional state, 40k transitions), an MLP dynamics model
