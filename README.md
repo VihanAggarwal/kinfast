@@ -202,6 +202,34 @@ because both the FK and the distance field are differentiable.
 
 ![collision-aware IK](examples/assets/collision_ik.png)
 
+## Dynamics and world-model audits
+
+`robot.rnea(q, qd, qdd)` and `robot.crba(q)` run O(n) recursive Newton-Euler
+inverse dynamics and the composite-rigid-body mass matrix with no autograd, so
+they work inside `torch.inference_mode()` and run about 90x faster than the
+Jacobian-based inverse dynamics on a 28-dof chain while staying differentiable.
+
+Built on top of CRBA, `kinfast.audit` provides reset-free diagnostics for
+learned robot world models:
+
+```python
+from kinfast import audit
+
+M_inv = robot.delassus_inverse_inertia(q, contact_links=["panda_hand"])
+report = robot.audit_control_jacobian(B_hat, q, dt=0.02)
+geom = audit.audit_latent_geometry(encoder, s, s_next=s_next)
+```
+
+`audit_control_jacobian` checks a learned model's one-step action Jacobian
+`d(qd')/d(u)` against two independent signals without resetting a simulator:
+the Maxwell-Betti distance to the symmetric positive semidefinite cone (a
+model-free lower bound on Jacobian error), and the analytical scale and
+direction against `dt * M_proj^{-1}(q) * diag(gear)` (which catches models
+that achieve low prediction error on imitation data by ignoring actions).
+`audit_latent_geometry` and `encoder_flatness_loss` measure effective rank,
+scale-invariant extrinsic bending, and secant off-manifold drift for
+over-parameterized latent encoders (such as isotropic JEPA world models).
+
 ## Looking at a robot
 
 ```bash

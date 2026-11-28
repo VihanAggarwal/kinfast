@@ -19,6 +19,7 @@ These are importable straight from `kinfast`. The second column says which modul
 - [`kinfast.acm`](#kinfastacm)
 - [`kinfast.analysis`](#kinfastanalysis)
 - [`kinfast.analysis_ext`](#kinfastanalysis_ext)
+- [`kinfast.audit`](#kinfastaudit)
 - [`kinfast.batching`](#kinfastbatching)
 - [`kinfast.codegen`](#kinfastcodegen)
 - [`kinfast.collision`](#kinfastcollision)
@@ -139,6 +140,26 @@ Smallest singular value of the task Jacobian. (B,). 0 exactly at a singularity.
 ### `task_jacobian(chain, q, link_index, translational: bool = True, rows=None)`
 
 The rows of the geometric Jacobian that make up the task space. (B,m,dof).
+
+## `kinfast.audit`
+
+Zero-reset physics and latent-geometry audits for learned robot world models.
+
+### `audit_control_jacobian(B_hat: 'torch.Tensor', chain: 'CompiledChain | None' = None, q: 'torch.Tensor | None' = None, dt: 'float | None' = None, gear: 'torch.Tensor | None' = None, contact_links: 'list[int | str] | None' = None, eps: 'float' = 1e-06) -> 'dict[str, torch.Tensor]'`
+
+Reset-free counterfactual audit of a learned 1-step control Jacobian.
+
+### `audit_latent_geometry(encode_fn, s: 'torch.Tensor', s_next: 'torch.Tensor | None' = None, eps: 'float' = 0.01, max_secant_samples: 'int' = 32, generator: 'torch.Generator | None' = None) -> 'dict[str, torch.Tensor]'`
+
+Audit effective rank, extrinsic curvature, and secant off-manifold drift.
+
+### `delassus_inverse_inertia(chain: 'CompiledChain', q: 'torch.Tensor', contact_links: 'list[int | str] | None' = None, eps: 'float' = 1e-06) -> 'torch.Tensor'`
+
+Inverse mass matrix M(q)^{-1}, optionally projected onto contact nullspace.
+
+### `encoder_flatness_loss(encode_fn, s: 'torch.Tensor', eps: 'float' = 0.01, generator: 'torch.Generator | None' = None) -> 'torch.Tensor'`
+
+Scale-invariant extrinsic bending ratio for a latent encoder E: R^n -> R^{d_z}.
 
 ## `kinfast.batching`
 
@@ -862,6 +883,8 @@ Methods:
 
 - `Robot.acceleration(q, qd, qdd, link=None)`
   Spatial acceleration of a link, (B, 6). Includes the Jdot qd term, so it is nonzero at constant joint velocity.
+- `Robot.audit_control_jacobian(B_hat, q, dt, gear=None, contact_links=None, eps=1e-06)`
+  Reset-free Maxwell-Betti and URDF-scale audit of a learned control Jacobian.
 - `Robot.auto_sphere_model(**kw)`
   Collision spheres built from the model's own collision primitives.
 - `Robot.com(q)`
@@ -870,6 +893,10 @@ Methods:
   Derivative of the centre of mass with respect to q, (B, 3, dof).
 - `Robot.compile()`
   Generate robot-specific straight-line code for microsecond single-query FK / Jacobian / IK (the scalar backend). Returns a CompiledRobot; the batched torch path on this Robot is unaffected.
+- `Robot.crba(q)`
+  Composite-rigid-body mass matrix M(q) without per-link Jacobians.
+- `Robot.delassus_inverse_inertia(q, contact_links=None, eps=1e-06)`
+  Inverse mass matrix M(q)^{-1}, optionally projected onto contact nullspace.
 - `Robot.dof` (property)
 - `Robot.double()`
   Recompile the chain at float64, in place. Returns self.
@@ -916,6 +943,8 @@ Methods:
   Uniform random configurations inside the joint limits, (n, dof). Revolute joints with infinite limits are sampled over a full turn; prismatic joints with infinite limits raise ValueError. dtype defaults to the chain's compiled dtype.
 - `Robot.reachability(n=20000, link=None, **kw)`
   Voxelised reachability map, with occupancy and mean manipulability.
+- `Robot.rnea(q, qd, qdd, gravity=True)`
+  O(n) recursive Newton-Euler inverse dynamics without autograd.
 - `Robot.sphere_model(spheres)`
   Build a collision SphereModel. spheres: {link_name_or_index: [(x,y,z,r)]}.
 - `Robot.summary(**kw)`

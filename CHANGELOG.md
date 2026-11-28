@@ -5,6 +5,14 @@ Notable changes, newest first. Dates are when the work landed on main.
 ## Unreleased
 
 ### Added
+- Zero-reset physics and latent-geometry audits for learned world models
+  (`kinfast.audit`): `delassus_inverse_inertia` (contact-projected inverse mass
+  matrix via CRBA and the Delassus Schur complement), `audit_control_jacobian`
+  (Maxwell-Betti PSD cone lower bound plus URDF-grounded scale and direction
+  checks), and `audit_latent_geometry` / `encoder_flatness_loss` (effective
+  rank, scale-invariant extrinsic bending ratio, and secant off-manifold drift).
+- Wired `rnea`, `crba`, `delassus_inverse_inertia`, and `audit_control_jacobian`
+  onto `Robot`.
 - Joints driven by other joints are honoured (`<mimic>`). A parallel gripper
   now reports the one degree of freedom it has rather than two, and sampling,
   IK and planning can no longer explore states the hardware cannot reach. The

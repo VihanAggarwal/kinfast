@@ -189,6 +189,29 @@ class Robot:
     def forward_dynamics(self, q, qd, tau, use_gravity=True):
         return _dyn.forward_dynamics(self.chain, q, qd, tau, use_gravity=use_gravity)
 
+    def rnea(self, q, qd, qdd, gravity=True):
+        """O(n) recursive Newton-Euler inverse dynamics without autograd."""
+        from kinfast.dynamics_rnea import rnea as _rnea
+        return _rnea(self.chain, q, qd, qdd, gravity=gravity)
+
+    def crba(self, q):
+        """Composite-rigid-body mass matrix M(q) without per-link Jacobians."""
+        from kinfast.dynamics_rnea import crba as _crba
+        return _crba(self.chain, q)
+
+    def delassus_inverse_inertia(self, q, contact_links=None, eps=1e-6):
+        """Inverse mass matrix M(q)^{-1}, optionally projected onto contact nullspace."""
+        from kinfast.audit import delassus_inverse_inertia as _delassus
+        return _delassus(self.chain, q, contact_links=contact_links, eps=eps)
+
+    def audit_control_jacobian(self, B_hat, q, dt, gear=None, contact_links=None, eps=1e-6):
+        """Reset-free Maxwell-Betti and URDF-scale audit of a learned control Jacobian."""
+        from kinfast.audit import audit_control_jacobian as _audit
+        return _audit(
+            B_hat, chain=self.chain, q=q, dt=dt, gear=gear,
+            contact_links=contact_links, eps=eps,
+        )
+
     # ---- export ----
     def to_mjcf(self, geometry=True, meshdir="", meshdir_strip=""):
         """Export this robot as an MJCF string (URDF -> MuJoCo). See
