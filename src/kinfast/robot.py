@@ -212,6 +212,27 @@ class Robot:
             contact_links=contact_links, eps=eps,
         )
 
+    # ---- monitoring ----
+    def check_trajectory_feasibility(
+        self, q, qd=None, qdd=None, dt=None, vel_limit=None, effort_limit=None,
+        checker=None, gravity=True, tol=1e-6,
+    ):
+        """Pre-rollout gate for joint, velocity, RNEA torque, and collision limits."""
+        from kinfast.monitor import check_trajectory_feasibility as _check
+        if effort_limit is None and self.ir is not None:
+            by_name = {j.name: j.effort for j in self.ir.joints}
+            effort_limit = [float(by_name.get(name, 0.0)) for name in self.chain.joint_names]
+        return _check(
+            self.chain, q, qd=qd, qdd=qdd, dt=dt,
+            vel_limit=vel_limit, effort_limit=effort_limit,
+            checker=checker, gravity=gravity, tol=tol,
+        )
+
+    def residual_monitor(self, alpha=0.05, gravity=True):
+        """Build a split-conformal RNEA torque residual monitor for this robot."""
+        from kinfast.monitor import ResidualDynamicsMonitor
+        return ResidualDynamicsMonitor(self.chain, alpha=alpha, gravity=gravity)
+
     # ---- export ----
     def to_mjcf(self, geometry=True, meshdir="", meshdir_strip=""):
         """Export this robot as an MJCF string (URDF -> MuJoCo). See

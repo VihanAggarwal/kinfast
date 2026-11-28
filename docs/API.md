@@ -44,6 +44,7 @@ These are importable straight from `kinfast`. The second column says which modul
 - [`kinfast.lint`](#kinfastlint)
 - [`kinfast.mjcf.emit`](#kinfastmjcfemit)
 - [`kinfast.mjcf.parse`](#kinfastmjcfparse)
+- [`kinfast.monitor`](#kinfastmonitor)
 - [`kinfast.planning`](#kinfastplanning)
 - [`kinfast.reachability`](#kinfastreachability)
 - [`kinfast.robot`](#kinfastrobot)
@@ -792,6 +793,27 @@ Parse a useful subset of MJCF (MuJoCo XML) into the same Robot IR that URDF uses
 
 Parse MJCF text. `base_dir` is the directory <include file=...> paths resolve against; without it includes cannot be read and a model that has all of its bodies behind an include raises instead of coming back empty.
 
+## `kinfast.monitor`
+
+Pre-rollout trajectory feasibility checks and runtime RNEA residual monitors.
+
+### class `ResidualDynamicsMonitor(chain: 'CompiledChain', alpha: 'float' = 0.05, gravity=True)`
+
+Split-conformal runtime monitor over O(n) RNEA torque residuals.
+
+Methods:
+
+- `ResidualDynamicsMonitor.calibrate(q: 'torch.Tensor', qd: 'torch.Tensor', qdd: 'torch.Tensor', tau: 'torch.Tensor', eps: 'float' = 0.0001) -> 'float'`
+  Fit per-joint normalization and split-conformal threshold on nominal data.
+- `ResidualDynamicsMonitor.residual(q: 'torch.Tensor', qd: 'torch.Tensor', qdd: 'torch.Tensor', tau: 'torch.Tensor') -> 'torch.Tensor'`
+  Per-joint Newton-Euler torque residual tau - rnea(q, qd, qdd). Shape (B, dof).
+- `ResidualDynamicsMonitor.score(q: 'torch.Tensor', qd: 'torch.Tensor', qdd: 'torch.Tensor', tau: 'torch.Tensor') -> 'dict[str, torch.Tensor]'`
+  Score runtime states, flag conformal alarms, and localize the top drifting joint.
+
+### `check_trajectory_feasibility(chain: 'CompiledChain', q: 'torch.Tensor', qd: 'torch.Tensor | None' = None, qdd: 'torch.Tensor | None' = None, dt: 'float | None' = None, vel_limit=None, effort_limit=None, checker=None, gravity=True, tol: 'float' = 1e-06) -> 'dict[str, torch.Tensor | bool]'`
+
+Check a proposed trajectory (T, dof) against joint, velocity, torque, and collision limits.
+
 ## `kinfast.planning`
 
 Path planning in configuration space: get from one pose to another without hitting anything.
@@ -887,6 +909,8 @@ Methods:
   Reset-free Maxwell-Betti and URDF-scale audit of a learned control Jacobian.
 - `Robot.auto_sphere_model(**kw)`
   Collision spheres built from the model's own collision primitives.
+- `Robot.check_trajectory_feasibility(q, qd=None, qdd=None, dt=None, vel_limit=None, effort_limit=None, checker=None, gravity=True, tol=1e-06)`
+  Pre-rollout gate for joint, velocity, RNEA torque, and collision limits.
 - `Robot.com(q)`
   Whole-body centre of mass in world coordinates, (B, 3).
 - `Robot.com_jacobian(q)`
@@ -943,6 +967,8 @@ Methods:
   Uniform random configurations inside the joint limits, (n, dof). Revolute joints with infinite limits are sampled over a full turn; prismatic joints with infinite limits raise ValueError. dtype defaults to the chain's compiled dtype.
 - `Robot.reachability(n=20000, link=None, **kw)`
   Voxelised reachability map, with occupancy and mean manipulability.
+- `Robot.residual_monitor(alpha=0.05, gravity=True)`
+  Build a split-conformal RNEA torque residual monitor for this robot.
 - `Robot.rnea(q, qd, qdd, gravity=True)`
   O(n) recursive Newton-Euler inverse dynamics without autograd.
 - `Robot.sphere_model(spheres)`
