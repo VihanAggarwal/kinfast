@@ -3,9 +3,25 @@
 [![tests](https://github.com/VihanAggarwal/kinfast/actions/workflows/tests.yml/badge.svg)](https://github.com/VihanAggarwal/kinfast/actions/workflows/tests.yml)
 [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/VihanAggarwal/kinfast/blob/main/examples/kinfast_quickstart.ipynb)
 
-Batched, differentiable robot kinematics and dynamics in PyTorch. Loads URDF,
-xacro, MJCF and SDF without ROS, runs thousands of configurations in one call,
-and compiles a robot to straight-line code when you need a single query fast.
+A differentiable physics and verification stack for robot kinematics, O(n)
+rigid-body dynamics, motion planning, and learned-model auditing in PyTorch.
+Loads URDF, xacro, MJCF, and SDF without ROS, runs thousands of configurations
+in one batched call, compiles a robot to straight-line code for microsecond
+control loops, and uses the same compiled model to gate trajectories and audit
+learned world models before deployment.
+
+## Architecture: one compiled chain, four layers
+
+Every module in `kinfast` operates on the same compiled `CompiledChain` tensor
+representation, so the model you load once drives kinematics, dynamics,
+planning, and verification without format conversions or drift between tools:
+
+| Layer | What it does | Entry points |
+|---|---|---|
+| **1. Parse, repair, convert** | Load URDF, xacro, MJCF, SDF without ROS; reduce `<mimic>` joints; repair bad inertias/limits; export verified MJCF | `kinfast.load`, `robot.summary`, `robot.lint`, `kinfast.to_mjcf` |
+| **2. Kinematics & O(n) dynamics** | Batched differentiable FK, Jacobians, multi-restart IK; ~15 us compiled scalar codegen; autograd-free O(n) RNEA & CRBA | `robot.fk`, `robot.jacobian`, `robot.ik`, `robot.compile`, `robot.rnea`, `robot.crba` |
+| **3. Motion, collision, control** | Differentiable sphere/world distance fields, collision-aware IK, batched RRT-Connect, time-optimal path timing, closed-loop control | `robot.plan`, `robot.time_path`, `robot.point_to_point`, `kinfast.control` |
+| **4. Verification & world-model audits** | Pre-rollout joint/velocity/torque/collision gates, split-conformal RNEA residual monitors, reset-free control-Jacobian & latent-geometry audits | `robot.check_trajectory_feasibility`, `robot.residual_monitor`, `robot.audit_control_jacobian`, `kinfast.audit` |
 
 ## Start here
 
@@ -26,28 +42,40 @@ poses = robot.fk(q)                    # (10000, 4, 4), differentiable
 q_sol, info = robot.ik(poses, restarts=8)
 ```
 
-That is the whole idea. You hand it a batch and it hands one back. If your
-robot description does not load, that is a bug and I would like the file.
-
-Three more lines that cover most of what people ask for next:
+From the same `robot` object, the other three layers are one call each:
 
 ```python
-tau = robot.inverse_dynamics(q, qd, qdd)          # also mass_matrix, gravity
-fast = robot.compile()                            # ~15 us FK for a control loop
+# Layer 2: O(n) dynamics and ~15 us compiled control-loop kinematics
+tau = robot.rnea(q, qd, qdd)                      # O(n) inverse dynamics, no autograd
+M = robot.crba(q)                                 # composite-rigid-body mass matrix
+fast = robot.compile()                            # ~15 us FK/Jacobian for 1 kHz loops
 kinfast.to_mjcf("panda.urdf", out="panda.xml")    # URDF to MuJoCo, verified
+
+# Layer 3: batched collision-free planning and time-optimal timing
+plan = robot.plan(q_start, q_goal, checker)
+t, q_traj, qd_traj, qdd_traj, info = robot.time_path(plan.path)
+
+# Layer 4: pre-rollout feasibility gate, runtime monitor, and world-model audit
+gate = robot.check_trajectory_feasibility(q_traj, qd=qd_traj, qdd=qdd_traj, checker=checker)
+mon = robot.residual_monitor(alpha=0.05)          # split-conformal RNEA fault monitor
+report = robot.audit_control_jacobian(B_hat, q, dt=0.02)
 ```
 
 There is a [quickstart notebook](examples/kinfast_quickstart.ipynb) that runs
-in Colab with nothing installed locally, and `python -m kinfast.studio` opens a
-desktop window with the arm, a slider per joint, and benchmarks you can run on
-your own machine.
+in Colab with nothing installed locally, [docs/API.md](docs/API.md) lists every
+public function, and `python -m kinfast.studio` opens a desktop window with the
+arm, a slider per joint, and benchmarks you can run on your own machine.
 
 ## Why it exists
 
 Getting an arbitrary URDF into anything has been the worst part of every
 robotics project I have worked on. The fast options are a fight to set up and
-the simple ones are narrow. So the loader is the part I care about most, and
-the batching is what makes the rest worth using from Python.
+the simple ones are narrow. Once you have a clean, fast, batched PyTorch model
+of the robot's exact kinematics and O(n) rigid-body dynamics, the same engine
+naturally powers not just FK/IK and planning, but also the physics-grounded
+checks that learned policies and world models usually lack before hardware
+deployment. If your robot description does not load, that is a bug and I would
+like the file.
 
 ## Accuracy
 
@@ -77,8 +105,10 @@ MuJoCo and its FK compared against kinfast's FK of the source URDF.
 Also checked against independent oracles rather than against the library
 itself: Jacobians against float64 central differences on all six rows, gravity
 torque against the numerical gradient of potential energy, energy conservation
-in free fall, controllers by whether they track in closed loop, and
-manipulability against the textbook 2R result. 992 tests.
+in free fall, controllers by whether they track in closed loop, manipulability
+against the textbook 2R result, Delassus contact-projected inverse inertia
+against float64 finite-difference gradients and contact nullspace identities,
+and split-conformal false-alarm bounds on held-out dynamics trajectories.
 
 At scale, 19 of 20 production models from the
 [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie) parse,
@@ -169,7 +199,7 @@ writes `examples/assets/BENCHMARK_GPU.md` using the same methodology, and
 `pytest tests/test_gpu.py` checks that every module gives the same answers on
 the GPU as on the CPU.
 
-## The rest of it
+## Motion, collision, and control
 
 ```python
 t, qt, qdt, qddt, T = robot.point_to_point(a, b)   # limit-safe trapezoid
@@ -202,6 +232,54 @@ because both the FK and the distance field are differentiable.
 
 ![collision-aware IK](examples/assets/collision_ik.png)
 
+## Verification, world-model audits, and runtime monitoring
+
+`robot.rnea(q, qd, qdd)` and `robot.crba(q)` run O(n) recursive Newton-Euler
+inverse dynamics and the composite-rigid-body mass matrix with no autograd, so
+they work inside `torch.inference_mode()` and run about 90x faster than the
+Jacobian-based inverse dynamics on a 28-dof chain while staying differentiable.
+
+Two verification modules sit directly on top of RNEA, CRBA, and batched
+collision checking, turning a URDF/MJCF into a deployment gate for learned
+policies, VLAs, and world models:
+
+```python
+from kinfast import audit
+
+# 1. Pre-rollout gate: catch joint, velocity, RNEA torque, and collision violations
+gate = robot.check_trajectory_feasibility(q_plan, dt=0.02, checker=checker)
+
+# 2. Runtime monitor: split-conformal RNEA torque residual monitor with joint localization
+mon = robot.residual_monitor(alpha=0.05)
+mon.calibrate(q_cal, qd_cal, qdd_cal, tau_cal)
+status = mon.score(q_now, qd_now, qdd_now, tau_now)   # status["alarm"], status["top_joint"]
+
+# 3. Reset-free world-model audits (control Jacobian + latent-manifold geometry)
+M_inv = robot.delassus_inverse_inertia(q, contact_links=["panda_hand"])
+report = robot.audit_control_jacobian(B_hat, q, dt=0.02)
+geom = audit.audit_latent_geometry(encoder, s, s_next=s_next)
+```
+
+- `check_trajectory_feasibility` separates repairable physical violations
+  (joint limits, velocity limits, O(n) RNEA effort saturation, obstacle
+  clearance) from policy errors in one batched pass before hardware rollout.
+- `ResidualDynamicsMonitor` calibrates a distribution-free split-conformal
+  threshold over O(n) RNEA torque residuals `tau - rnea(q, qd, qdd)` and
+  localizes runtime dynamics shift (payload change, actuator degradation,
+  unmodeled contact) to the offending joint.
+- `audit_control_jacobian` checks a learned world model's one-step action
+  Jacobian `d(qd')/d(u)` without resetting a simulator, combining the
+  model-free Maxwell-Betti PSD cone lower bound with the URDF-grounded scale
+  `dt * M_proj^{-1}(q) * diag(gear)` (which catches imitation-trained models
+  that achieve near-zero prediction MSE while ignoring actions).
+- `audit_latent_geometry` and `encoder_flatness_loss` measure effective rank,
+  scale-invariant extrinsic bending, and secant off-manifold drift for
+  over-parameterized latent encoders (such as isotropic JEPA world models).
+
+See [docs/WORLD_MODEL_AUDITS.md](docs/WORLD_MODEL_AUDITS.md) for the empirical
+results on `Hopper-v5`, the Weyl-law dimension-curvature scaling table, and the
+caveats on flatness regularization and reward heads.
+
 ## Looking at a robot
 
 ```bash
@@ -224,8 +302,8 @@ Needs matplotlib, which the library itself does not.
 ## What it is not
 
 Not a physics simulator, so there is no contact. Use MuJoCo or Genesis for
-that, and use this underneath for the kinematics and rigid-body dynamics.
-Not hard real-time.
+that, and use this underneath for the kinematics, rigid-body dynamics, and
+verification gates. Not hard real-time.
 
 MJCF support covers bodies, joints (hinge and slide, including anchors and
 stacked joints), inertials and defaults classes. Ball and free joints are not

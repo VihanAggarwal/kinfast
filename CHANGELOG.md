@@ -5,6 +5,21 @@ Notable changes, newest first. Dates are when the work landed on main.
 ## Unreleased
 
 ### Added
+- Pre-rollout trajectory feasibility gates and runtime dynamics monitoring
+  (`kinfast.monitor`): `check_trajectory_feasibility` (one-pass check for joint
+  limits, velocity limits, O(n) RNEA torque limits, and optional collision
+  clearance) and `ResidualDynamicsMonitor` (split-conformal per-joint RNEA
+  torque residual monitor for runtime dynamics-shift detection and joint-level
+  fault localization).
+- Zero-reset physics and latent-geometry audits for learned world models
+  (`kinfast.audit`): `delassus_inverse_inertia` (contact-projected inverse mass
+  matrix via CRBA and the Delassus Schur complement), `audit_control_jacobian`
+  (Maxwell-Betti PSD cone lower bound plus URDF-grounded scale and direction
+  checks), and `audit_latent_geometry` / `encoder_flatness_loss` (effective
+  rank, scale-invariant extrinsic bending ratio, and secant off-manifold drift).
+  Empirical findings and caveats are documented in `docs/WORLD_MODEL_AUDITS.md`.
+- Wired `rnea`, `crba`, `delassus_inverse_inertia`, `audit_control_jacobian`,
+  `check_trajectory_feasibility`, and `residual_monitor` onto `Robot`.
 - Joints driven by other joints are honoured (`<mimic>`). A parallel gripper
   now reports the one degree of freedom it has rather than two, and sampling,
   IK and planning can no longer explore states the hardware cannot reach. The
