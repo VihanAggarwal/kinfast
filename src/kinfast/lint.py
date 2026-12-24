@@ -35,6 +35,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
 from kinfast.ir import MOVABLE
+from kinfast.urdf.parse import _xml_root
 
 SEVERITIES = ("critical", "major", "minor")
 
@@ -194,7 +195,7 @@ def _source_names(source, tag):
     if not source:
         return []
     try:
-        root = ET.fromstring(source)
+        root = _xml_root(source)
     except ET.ParseError:
         return []
     if root.tag != "robot":
