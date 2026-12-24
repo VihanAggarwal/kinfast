@@ -1,4 +1,6 @@
 # tests/test_parse.py
+import pytest
+
 from kinfast.urdf.parse import parse_urdf_string
 
 TWO_LINK = """
@@ -33,3 +35,11 @@ def test_parse_origin_and_axis():
     assert j2.origin_xyz == (1.0, 0.0, 0.0)
     assert j2.axis == (0.0, 0.0, 1.0)
     assert j2.limit == (-2.9, 2.9)
+
+
+@pytest.mark.parametrize("decl", ['<?xml version="0.0" ?>', "<?xml version=1.0?>", '\n<?xml version="1.0"?>'])
+def test_bad_xml_declaration_is_ignored(decl):
+    """Bullet's minitaur.urdf declares version 0.0, which newer expat rejects.
+    The other two are refused by every expat, so this fails anywhere without the fix."""
+    text = decl + '\n<robot name="r"><link name="a"/></robot>'
+    assert list(parse_urdf_string(text).links) == ["a"]

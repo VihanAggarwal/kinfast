@@ -5,6 +5,8 @@ Notable changes, newest first. Dates are when the work landed on main.
 ## Unreleased
 
 ### Added
+- `examples/render_robots.py` draws the README pictures from live kinfast
+  results on UR5e meshes, using MuJoCo as the renderer.
 - Pre-rollout trajectory feasibility gates and runtime dynamics monitoring
   (`kinfast.monitor`): `check_trajectory_feasibility` (one-pass check for joint
   limits, velocity limits, O(n) RNEA torque limits, and optional collision
@@ -34,6 +36,8 @@ Notable changes, newest first. Dates are when the work landed on main.
   slot without caring whether it holds one shape or several.
 
 ### Fixed
+- URDFs with a bad XML declaration load again. Bullet's `minitaur.urdf` declares
+  `version="0.0"`, which newer expat releases refuse to parse.
 - Every `<collision>` and `<visual>` element of a link is kept. Only the first
   survived before, so a link written as several boxes, which is how real files
   describe a base plate or a gripper pad, was collision checked as one of them

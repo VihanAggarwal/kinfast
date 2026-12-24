@@ -36,6 +36,17 @@ def rotate_inertia(i6, R):
 _SUBST = re.compile(r"\$\(\s*(env|optenv)\s+(\S+?)((?:\s+[^\s)]+)*)\s*\)")
 
 
+# The declaration line carries nothing we use (the text is already decoded), and
+# published URDFs get it wrong: Bullet's minitaur.urdf says version="0.0", which
+# newer expat releases reject before reading a single link.
+_XML_DECL = re.compile(r"\A\ufeff?\s*<\?xml\b.*?\?>", re.S)
+
+
+def _xml_root(text: str):
+    """Root element of an XML document, whatever its declaration says."""
+    return ET.fromstring(_XML_DECL.sub("", text, count=1))
+
+
 def _expand_substitutions(text: str) -> str:
     def repl(m):
         kind, name, default = m.group(1), m.group(2), m.group(3).strip()
@@ -136,8 +147,7 @@ def _parse_joint(el) -> Joint:
 
 
 def parse_urdf_string(text: str) -> Robot:
-    text = _expand_substitutions(text)
-    root = ET.fromstring(text)
+    root = _xml_root(_expand_substitutions(text))
     if root.tag != "robot":
         raise ValueError(f"root element must be <robot>, got <{root.tag}>")
     links, notes = {}, []
